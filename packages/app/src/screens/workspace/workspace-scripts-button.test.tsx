@@ -12,7 +12,7 @@ import { WorkspaceScriptsButton } from "@/screens/workspace/workspace-scripts-bu
 
 void testI18n;
 
-const { theme, startWorkspaceScriptMock } = vi.hoisted(() => {
+const { theme, startWorkspaceScriptMock, mockHostRuntime } = vi.hoisted(() => {
   const hoistedTheme = {
     spacing: { 1: 4, 1.5: 6, 2: 8, 3: 12 },
     borderWidth: { 1: 1 },
@@ -35,6 +35,9 @@ const { theme, startWorkspaceScriptMock } = vi.hoisted(() => {
   return {
     theme: hoistedTheme,
     startWorkspaceScriptMock: vi.fn(async () => ({ terminalId: "terminal-script-1" })),
+    mockHostRuntime: vi.fn<() => { activeConnection: object | null }>(() => ({
+      activeConnection: null,
+    })),
   };
 });
 
@@ -65,7 +68,7 @@ vi.mock("@/constants/platform", () => ({
 }));
 
 vi.mock("@/runtime/host-runtime", () => ({
-  useHostRuntimeSnapshot: () => ({ activeConnection: null }),
+  useHostRuntimeSnapshot: mockHostRuntime,
 }));
 
 vi.mock("@/stores/session-store", () => ({
@@ -246,6 +249,7 @@ describe("WorkspaceScriptsButton", () => {
   afterEach(() => {
     current?.unmount();
     current = null;
+    mockHostRuntime.mockReturnValue({ activeConnection: null });
     vi.unstubAllGlobals();
   });
 
@@ -360,5 +364,32 @@ describe("WorkspaceScriptsButton", () => {
 
     const trigger = document.querySelector('[data-testid="workspace-scripts-button"]');
     expect(trigger?.querySelector('[data-icon="ChevronDown"]')).not.toBeNull();
+  });
+
+  it("shows a remote hostname link alongside proxy and localhost links for directTcp connections", () => {
+    mockHostRuntime.mockReturnValue({
+      activeConnection: {
+        type: "directTcp",
+        endpoint: "coder.tailec1971.ts.net:6767",
+        display: "coder.tailec1971.ts.net:6767",
+      },
+    });
+
+    current = renderScripts([
+      script({
+        scriptName: "web",
+        type: "service",
+        hostname: "web--feature--paseo.localhost",
+        port: 3000,
+        proxyUrl: "http://web--feature--paseo.localhost:7676",
+        lifecycle: "running",
+        health: "healthy",
+      }),
+    ]);
+
+    const row = requireRow("web");
+    expect(row.textContent).toContain("web--feature--paseo.localhost:7676");
+    expect(row.textContent).toContain("localhost:3000");
+    expect(row.textContent).toContain("coder.tailec1971.ts.net:3000");
   });
 });

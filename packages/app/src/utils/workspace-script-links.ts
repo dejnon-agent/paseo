@@ -27,7 +27,7 @@ function isLocalOnlyUrl(url: string | null | undefined): boolean {
   }
 }
 
-function buildDirectServiceUrl(endpoint: string, port: number): string | null {
+export function buildDirectServiceUrl(endpoint: string, port: number): string | null {
   try {
     const { host, isIpv6 } = parseHostPort(endpoint);
     const base = isIpv6 ? `[${host}]` : host;

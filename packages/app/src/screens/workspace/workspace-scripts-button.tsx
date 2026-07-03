@@ -18,7 +18,7 @@ import {
 import { useToast } from "@/contexts/toast-context";
 import { isNative } from "@/constants/platform";
 import { openServiceUrl } from "@/utils/open-service-url";
-import { resolveWorkspaceScriptLink } from "@/utils/workspace-script-links";
+import { buildDirectServiceUrl, resolveWorkspaceScriptLink } from "@/utils/workspace-script-links";
 import type { Theme } from "@/styles/theme";
 
 type ScriptActionIcon = "start" | "view";
@@ -235,6 +235,56 @@ interface ScriptRowProps {
   onOpenUrlInBrowserTab?: (url: string) => void;
 }
 
+function buildHostLinks(args: {
+  isService: boolean;
+  isRunning: boolean;
+  script: WorkspaceDescriptor["scripts"][number];
+  serviceOpenUrl: string | null;
+  serviceLinkLabelUrl: string | null;
+  activeConnection: ScriptRowProps["activeConnection"];
+}): HostLink[] {
+  const { isService, isRunning, script, serviceOpenUrl, serviceLinkLabelUrl, activeConnection } =
+    args;
+  const hostLinks: HostLink[] = [];
+  if (!isService || !isRunning) {
+    return hostLinks;
+  }
+  const routedUrl = script.proxyUrl ?? serviceLinkLabelUrl;
+  if (routedUrl) {
+    hostLinks.push({
+      key: "proxy",
+      label: stripUrlProtocol(routedUrl),
+      url: serviceOpenUrl,
+    });
+  }
+  if (script.port !== null) {
+    const localhostLabel = `localhost:${script.port}`;
+    const alreadyShown = hostLinks.some((l) => l.label === localhostLabel);
+    if (!alreadyShown) {
+      hostLinks.push({
+        key: "localhost",
+        label: localhostLabel,
+        url: `http://localhost:${script.port}`,
+      });
+    }
+  }
+  if (script.port !== null && activeConnection?.type === "directTcp") {
+    const directUrl = buildDirectServiceUrl(activeConnection.endpoint, script.port);
+    if (directUrl) {
+      const hostLabel = stripUrlProtocol(directUrl);
+      const alreadyShown = hostLinks.some((l) => l.label === hostLabel);
+      if (!alreadyShown) {
+        hostLinks.push({
+          key: "direct",
+          label: hostLabel,
+          url: directUrl,
+        });
+      }
+    }
+  }
+  return hostLinks;
+}
+
 function resolveScriptIconColorMapping(args: {
   script: WorkspaceDescriptor["scripts"][number];
   isService: boolean;
@@ -269,28 +319,14 @@ function ScriptRow({
   const liveTerminalId =
     script.terminalId && liveTerminalIdSet.has(script.terminalId) ? script.terminalId : null;
 
-  const hostLinks: HostLink[] = [];
-  if (isService && isRunning) {
-    const routedUrl = script.proxyUrl ?? serviceLink.labelUrl;
-    if (routedUrl) {
-      hostLinks.push({
-        key: "proxy",
-        label: stripUrlProtocol(routedUrl),
-        url: serviceOpenUrl,
-      });
-    }
-    if (script.port !== null) {
-      const localhostLabel = `localhost:${script.port}`;
-      const alreadyShown = hostLinks.some((l) => l.label === localhostLabel);
-      if (!alreadyShown) {
-        hostLinks.push({
-          key: "localhost",
-          label: localhostLabel,
-          url: `http://localhost:${script.port}`,
-        });
-      }
-    }
-  }
+  const hostLinks = buildHostLinks({
+    isService,
+    isRunning,
+    script,
+    serviceOpenUrl,
+    serviceLinkLabelUrl: serviceLink.labelUrl,
+    activeConnection,
+  });
 
   const iconColorMapping = resolveScriptIconColorMapping({ script, isService, isRunning });
   const ScriptIcon = isService ? ThemedGlobe : ThemedSquareTerminal;
