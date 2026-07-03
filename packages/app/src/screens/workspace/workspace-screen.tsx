@@ -165,6 +165,7 @@ import {
 } from "@/screens/workspace/workspace-bulk-close";
 import { resolveCloseAgentTabPolicy } from "@/subagents";
 import { findAdjacentPane } from "@/utils/split-navigation";
+import { resolveWorkspaceScriptLink } from "@/utils/workspace-script-links";
 import { useIsCompactFormFactor, supportsDesktopPaneSplits } from "@/constants/layout";
 import { getIsElectron, isNative, isWeb } from "@/constants/platform";
 import { useContainerWidthBelow } from "@/hooks/use-container-width";
@@ -1662,6 +1663,7 @@ function WorkspaceScreenContent({
   );
   const workspaceDescriptor = useWorkspace(normalizedServerId, normalizedWorkspaceId);
   const workspaceScripts = getWorkspaceScripts(workspaceDescriptor);
+  const activeConnection = useHostRuntimeSnapshot(normalizedServerId)?.activeConnection ?? null;
   const { handleRetryHost, handleManageHost, handleDismissMissingWorkspace } =
     useWorkspaceRouteActions(normalizedServerId);
 
@@ -2420,23 +2422,29 @@ function WorkspaceScreenContent({
 
   const handleCreateBrowserTab = useCallback(
     (input?: { paneId?: string }) => {
-      if (!persistenceKey || !getIsElectron()) {
-        return;
-      }
+      if (!persistenceKey) return;
       if (input?.paneId) {
         focusWorkspacePane(persistenceKey, input.paneId);
       }
-      const { browserId } = createWorkspaceBrowser();
+      const latestService = [...workspaceScripts]
+        .reverse()
+        .find((s) => s.lifecycle === "running" && s.type === "service");
+      const resolvedUrl =
+        latestService && activeConnection
+          ? resolveWorkspaceScriptLink({ script: latestService, activeConnection }).openUrl
+          : null;
+      const initialUrl = resolvedUrl ?? latestService?.proxyUrl ?? undefined;
+      const { browserId } = createWorkspaceBrowser(
+        initialUrl ? { initialUrl } : undefined,
+      );
       openWorkspaceTabFocused(persistenceKey, { kind: "browser", browserId });
     },
-    [focusWorkspacePane, openWorkspaceTabFocused, persistenceKey],
+    [focusWorkspacePane, openWorkspaceTabFocused, persistenceKey, workspaceScripts, activeConnection],
   );
 
   const handleOpenUrlInBrowserTab = useCallback(
     (url: string) => {
-      if (!persistenceKey || !getIsElectron()) {
-        return;
-      }
+      if (!persistenceKey) return;
       const { browserId } = createWorkspaceBrowser({ initialUrl: url });
       openWorkspaceTabFocused(persistenceKey, { kind: "browser", browserId });
     },
@@ -3408,7 +3416,7 @@ function WorkspaceScreenContent({
     () => createTerminalMutation.isPending || pendingTerminalCreateInput !== null,
     [createTerminalMutation.isPending, pendingTerminalCreateInput],
   );
-  const showCreateBrowserTab = getIsElectron();
+  const showCreateBrowserTab = getIsElectron() || isWeb;
   const focusedPaneIdOrUndefined = useMemo(() => focusedPaneId ?? undefined, [focusedPaneId]);
   const desktopFocusModeEnabled = useMemo(
     () => isFocusModeEnabled && !isMobile,
