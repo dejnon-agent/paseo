@@ -9,7 +9,10 @@ coder.literal-lambda.com {
     tls {
         dns ovh
     }
-    reverse_proxy host.docker.internal:{labels.3}
+    reverse_proxy host.docker.internal:{labels.3} {
+        header_down -X-Frame-Options
+        header_down -Content-Security-Policy
+    }
 }
 
 coder.tailec1971.ts.net {
