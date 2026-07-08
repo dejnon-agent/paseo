@@ -165,7 +165,10 @@ import {
 } from "@/screens/workspace/workspace-bulk-close";
 import { resolveCloseAgentTabPolicy } from "@/subagents";
 import { findAdjacentPane } from "@/utils/split-navigation";
-import { resolveWorkspaceScriptLink } from "@/utils/workspace-script-links";
+import {
+  getPortProxyServiceUrls,
+  resolveWorkspaceScriptLink,
+} from "@/utils/workspace-script-links";
 import { useIsCompactFormFactor, supportsDesktopPaneSplits } from "@/constants/layout";
 import { getIsElectron, isNative, isWeb } from "@/constants/platform";
 import { useContainerWidthBelow } from "@/hooks/use-container-width";
@@ -2427,19 +2430,30 @@ function WorkspaceScreenContent({
         focusWorkspacePane(persistenceKey, input.paneId);
       }
       const latestService = [...workspaceScripts]
-        .reverse()
+        .toReversed()
         .find((s) => s.lifecycle === "running" && s.type === "service");
-      const resolvedUrl =
-        latestService && activeConnection
-          ? resolveWorkspaceScriptLink({ script: latestService, activeConnection }).openUrl
-          : null;
-      const initialUrl = resolvedUrl ?? latestService?.proxyUrl ?? undefined;
-      const { browserId } = createWorkspaceBrowser(
-        initialUrl ? { initialUrl } : undefined,
-      );
+      let initialUrl: string | undefined;
+      if (latestService && isWeb && latestService.port !== null) {
+        const urls = getPortProxyServiceUrls(latestService, latestService.port);
+        const useHttps = typeof window !== "undefined" && window.location?.protocol === "https:";
+        initialUrl = useHttps ? urls.https : urls.http;
+      } else if (latestService && activeConnection) {
+        initialUrl =
+          resolveWorkspaceScriptLink({ script: latestService, activeConnection }).openUrl ??
+          undefined;
+      } else {
+        initialUrl = latestService?.proxyUrl ?? undefined;
+      }
+      const { browserId } = createWorkspaceBrowser(initialUrl ? { initialUrl } : undefined);
       openWorkspaceTabFocused(persistenceKey, { kind: "browser", browserId });
     },
-    [focusWorkspacePane, openWorkspaceTabFocused, persistenceKey, workspaceScripts, activeConnection],
+    [
+      focusWorkspacePane,
+      openWorkspaceTabFocused,
+      persistenceKey,
+      workspaceScripts,
+      activeConnection,
+    ],
   );
 
   const handleOpenUrlInBrowserTab = useCallback(

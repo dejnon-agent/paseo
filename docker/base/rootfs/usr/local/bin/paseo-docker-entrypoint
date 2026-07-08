@@ -36,7 +36,7 @@ ensure_dir() {
     local owner
     owner="$(stat -c "%u" "$dir")"
     if [[ "$owner" == "0" ]]; then
-      chown paseo:paseo "$dir"
+      chown --recursive paseo:paseo "$dir"
     fi
   fi
 }

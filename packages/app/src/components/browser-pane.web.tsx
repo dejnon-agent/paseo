@@ -1,4 +1,12 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { RotateCw } from "lucide-react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -67,14 +75,13 @@ export function BrowserPane({ browserId }: BrowserPaneProps) {
   }, [browserId, updateBrowser]);
 
   const urlInputStyle = useMemo(
-    () =>
-      [
-        styles.urlInput,
-        {
-          color: theme.colors.foreground,
-          outlineStyle: "none",
-        } as object,
-      ],
+    () => [
+      styles.urlInput,
+      {
+        color: theme.colors.foreground,
+        outlineStyle: "none",
+      } as object,
+    ],
     [theme.colors.foreground],
   );
 

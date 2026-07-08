@@ -35,6 +35,12 @@ function matchesHostnamePattern(hostname: string, pattern: string): boolean {
     return hostname === base || hostname.endsWith(`.${base}`);
   }
 
+  if (normalizedPattern.startsWith("*.")) {
+    const base = normalizedPattern.slice(2);
+    if (!base) return false;
+    return hostname === base || hostname.endsWith(`.${base}`);
+  }
+
   return hostname === normalizedPattern;
 }
 

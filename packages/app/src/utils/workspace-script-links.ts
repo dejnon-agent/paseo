@@ -7,6 +7,53 @@ export interface ResolvedWorkspaceScriptLink {
   labelUrl: string | null;
 }
 
+export function getPortProxyBaseDomain(script: WorkspaceScriptPayload): string {
+  const proxyUrl = script.publicProxyUrl ?? script.proxyUrl;
+  if (proxyUrl) {
+    try {
+      const url = new URL(proxyUrl);
+      const hostname = url.hostname;
+      if (!hostname.includes("localhost") && !hostname.startsWith("127.")) {
+        const parts = hostname.split(".");
+        const idx = parts.findIndex((p) => p.includes("--"));
+        if (idx >= 0) {
+          return parts.slice(idx + 1).join(".");
+        }
+        if (parts.length > 2) {
+          return parts.slice(1).join(".");
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof globalThis.location !== "undefined") {
+    const hostname = globalThis.location.hostname;
+    const parts = hostname.split(".");
+    if (parts.length >= 3) {
+      return parts.slice(-3).join(".");
+    }
+    if (parts.length >= 2) {
+      return parts.join(".");
+    }
+  }
+  return "coder.literal-lambda.com";
+}
+
+export function getPortProxyServiceUrls(
+  script: WorkspaceScriptPayload,
+  port: number,
+): {
+  https: string;
+  http: string;
+} {
+  const baseDomain = getPortProxyBaseDomain(script);
+  return {
+    https: `https://${port}.${baseDomain}/`,
+    http: `http://${baseDomain}:${port}`,
+  };
+}
+
 function isLoopbackHost(host: string): boolean {
   const normalizedHost = host.trim().toLowerCase();
   return (

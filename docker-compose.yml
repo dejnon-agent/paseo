@@ -1,0 +1,70 @@
+services:
+  # Paseo runs natively via systemd (not Docker).
+  # This file manages the reverse proxy and TLS certs.
+  #
+  # paseo:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #     args:
+  #       PASEO_VERSION: "${PASEO_VERSION:-0.1.102}"
+  #   container_name: paseo
+  #   restart: unless-stopped
+  #   ports:
+  #     - "9090:6767"
+  #   environment:
+  #     PASEO_PASSWORD: "change-me"
+  #     PASEO_HOSTNAMES: "*.ts.net,.local"
+  #   volumes:
+  #     - ./paseo-home:/home/paseo
+  #     - /root/.config/opencode:/home/paseo/.config/opencode
+  #     - /root/.local/share/opencode:/home/paseo/.local/share/opencode
+  #     - /root/.local/state/opencode:/home/paseo/.local/state/opencode
+  #     - /srv/code:/srv/code
+
+  caddy:
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
+    container_name: paseo-caddy
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "80:80"
+      - "443:443"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # acme.sh manages Let's Encrypt certs via OVH DNS-01.
+  # Run initial issue: docker compose run --rm acme --issue --dns dns_ovh -d coder.literal-lambda.com
+  # After certs are issued, the daemon checks daily for renewal.
+  acme:
+    image: neilpang/acme.sh
+    container_name: paseo-acme
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - OVH_AK=${OVH_AK}
+      - OVH_AS=${OVH_AS}
+      - OVH_CK=${OVH_CK}
+    volumes:
+      - ./certs:/certs
+      - acme_data:/acme.sh
+    networks:
+      - default
+    command: daemon --cron --days 30
+
+volumes:
+  caddy_data:
+  caddy_config:
+  acme_data:

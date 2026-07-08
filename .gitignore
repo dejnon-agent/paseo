@@ -89,3 +89,11 @@ packages/server/src/server/fixtures/dictation/dictation-debug-largest.transcript
 packages/desktop/.cache/
 packages/desktop/src-tauri/resources/managed-runtime/
 app.json
+
+# TLS certs (auto-renewed, not committed)
+/certs/
+# Docker persistent data from docker-compose
+/data/
+/config/
+# Local dev home directory
+/paseo-home/

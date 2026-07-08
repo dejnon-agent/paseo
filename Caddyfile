@@ -1,0 +1,18 @@
+coder.literal-lambda.com {
+    tls {
+        dns ovh
+    }
+    reverse_proxy host.docker.internal:8080
+}
+
+*.coder.literal-lambda.com {
+    tls {
+        dns ovh
+    }
+    reverse_proxy host.docker.internal:{labels.3}
+}
+
+coder.tailec1971.ts.net {
+    tls /certs/coder.tailec1971.ts.net.crt /certs/coder.tailec1971.ts.net.key
+    reverse_proxy host.docker.internal:8080
+}

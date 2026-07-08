@@ -7,7 +7,6 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { useSessionStore } from "@/stores/session-store";
-import { useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,9 +15,9 @@ import {
   useDropdownMenuClose,
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/contexts/toast-context";
-import { isNative } from "@/constants/platform";
-import { openServiceUrl } from "@/utils/open-service-url";
-import { buildDirectServiceUrl, resolveWorkspaceScriptLink } from "@/utils/workspace-script-links";
+import { isNative, isWeb } from "@/constants/platform";
+import { openExternalUrl } from "@/utils/open-external-url";
+import { getPortProxyServiceUrls } from "@/utils/workspace-script-links";
 import type { Theme } from "@/styles/theme";
 
 type ScriptActionIcon = "start" | "view";
@@ -135,15 +134,14 @@ function ScriptActionButton({
   );
 }
 
-function stripUrlProtocol(url: string): string {
-  return url.replace(/^https?:\/\//, "");
-}
+type HostLinkOpenMode = "default" | "external" | "inApp";
 
 interface HostLinkProps {
   label: string;
   url: string | null;
   scriptName: string;
   onOpenInBrowserTab?: (url: string) => void;
+  openMode?: HostLinkOpenMode;
 }
 
 interface HostLinkChildrenProps {
@@ -169,7 +167,13 @@ function HostLinkChildren({ hovered, disabled, label }: HostLinkChildrenProps): 
   );
 }
 
-function HostLinkRow({ label, url, scriptName, onOpenInBrowserTab }: HostLinkProps): ReactElement {
+function HostLinkRow({
+  label,
+  url,
+  scriptName,
+  onOpenInBrowserTab,
+  openMode = "default",
+}: HostLinkProps): ReactElement {
   const { t } = useTranslation();
   const disabled = !url;
   const closeMenu = useDropdownMenuClose();
@@ -179,9 +183,13 @@ function HostLinkRow({ label, url, scriptName, onOpenInBrowserTab }: HostLinkPro
       event.stopPropagation();
       if (!url) return;
       closeMenu();
-      void openServiceUrl(url, { openInApp: onOpenInBrowserTab });
+      if (openMode === "external") {
+        void openExternalUrl(url);
+      } else if (openMode === "inApp") {
+        onOpenInBrowserTab?.(url);
+      }
     },
-    [url, onOpenInBrowserTab, closeMenu],
+    [url, openMode, onOpenInBrowserTab, closeMenu],
   );
 
   const renderChildren = useCallback(
@@ -219,16 +227,12 @@ interface HostLink {
   key: string;
   label: string;
   url: string | null;
+  openMode?: HostLinkOpenMode;
 }
 
 interface ScriptRowProps {
   script: WorkspaceDescriptor["scripts"][number];
   liveTerminalIdSet: Set<string>;
-  activeConnection: ReturnType<typeof useHostRuntimeSnapshot> extends infer R
-    ? R extends { activeConnection: infer A }
-      ? A
-      : null
-    : null;
   isStartPending: boolean;
   onStartScript: (scriptName: string) => void;
   onViewTerminal?: (terminalId: string) => void;
@@ -239,48 +243,44 @@ function buildHostLinks(args: {
   isService: boolean;
   isRunning: boolean;
   script: WorkspaceDescriptor["scripts"][number];
-  serviceOpenUrl: string | null;
-  serviceLinkLabelUrl: string | null;
-  activeConnection: ScriptRowProps["activeConnection"];
+  portProxyHttpsUrl: string | null;
+  portProxyHttpUrl: string | null;
+  portProxyBrowserUrl: string | null;
+  isWeb: boolean;
 }): HostLink[] {
-  const { isService, isRunning, script, serviceOpenUrl, serviceLinkLabelUrl, activeConnection } =
-    args;
+  const {
+    isService,
+    isRunning,
+    script,
+    portProxyHttpsUrl,
+    portProxyHttpUrl,
+    portProxyBrowserUrl,
+    isWeb: isWebPlatform,
+  } = args;
   const hostLinks: HostLink[] = [];
   if (!isService || !isRunning) {
     return hostLinks;
   }
-  const routedUrl = script.proxyUrl ?? serviceLinkLabelUrl;
-  if (routedUrl) {
+
+  if (isWebPlatform && script.port !== null && portProxyHttpsUrl && portProxyHttpUrl) {
     hostLinks.push({
-      key: "proxy",
-      label: stripUrlProtocol(routedUrl),
-      url: serviceOpenUrl,
+      key: "https",
+      label: `[https] ${portProxyHttpsUrl}`,
+      url: portProxyHttpsUrl,
+      openMode: "external",
     });
-  }
-  if (script.port !== null) {
-    const localhostLabel = `localhost:${script.port}`;
-    const alreadyShown = hostLinks.some((l) => l.label === localhostLabel);
-    if (!alreadyShown) {
-      hostLinks.push({
-        key: "localhost",
-        label: localhostLabel,
-        url: `http://localhost:${script.port}`,
-      });
-    }
-  }
-  if (script.port !== null && activeConnection?.type === "directTcp") {
-    const directUrl = buildDirectServiceUrl(activeConnection.endpoint, script.port);
-    if (directUrl) {
-      const hostLabel = stripUrlProtocol(directUrl);
-      const alreadyShown = hostLinks.some((l) => l.label === hostLabel);
-      if (!alreadyShown) {
-        hostLinks.push({
-          key: "direct",
-          label: hostLabel,
-          url: directUrl,
-        });
-      }
-    }
+    hostLinks.push({
+      key: "http",
+      label: `[http] ${portProxyHttpUrl}`,
+      url: portProxyHttpUrl,
+      openMode: "external",
+    });
+    hostLinks.push({
+      key: "browser",
+      label: portProxyBrowserUrl ? `[browser] ${portProxyBrowserUrl}` : "[browser]",
+      url: portProxyBrowserUrl,
+      openMode: "inApp",
+    });
   }
   return hostLinks;
 }
@@ -304,7 +304,6 @@ function resolveScriptIconColorMapping(args: {
 function ScriptRow({
   script,
   liveTerminalIdSet,
-  activeConnection,
   isStartPending,
   onStartScript,
   onViewTerminal,
@@ -314,18 +313,31 @@ function ScriptRow({
   const isRunning = script.lifecycle === "running";
   const isService = (script.type ?? "service") === "service";
   const exitCode = script.exitCode ?? null;
-  const serviceLink = resolveWorkspaceScriptLink({ script, activeConnection });
-  const serviceOpenUrl = isService && isRunning ? serviceLink.openUrl : null;
   const liveTerminalId =
     script.terminalId && liveTerminalIdSet.has(script.terminalId) ? script.terminalId : null;
+
+  const portProxyUrls = useMemo(() => {
+    if (!isService || !isRunning || script.port === null) {
+      return { https: null, http: null, browser: null };
+    }
+    const urls = getPortProxyServiceUrls(script, script.port);
+    const useHttps =
+      isWeb && typeof window !== "undefined" && window.location?.protocol === "https:";
+    return {
+      https: urls.https,
+      http: urls.http,
+      browser: useHttps ? urls.https : urls.http,
+    };
+  }, [isService, isRunning, script]);
 
   const hostLinks = buildHostLinks({
     isService,
     isRunning,
     script,
-    serviceOpenUrl,
-    serviceLinkLabelUrl: serviceLink.labelUrl,
-    activeConnection,
+    portProxyHttpsUrl: portProxyUrls.https,
+    portProxyHttpUrl: portProxyUrls.http,
+    portProxyBrowserUrl: portProxyUrls.browser,
+    isWeb,
   });
 
   const iconColorMapping = resolveScriptIconColorMapping({ script, isService, isRunning });
@@ -399,6 +411,7 @@ function ScriptRow({
               url={link.url}
               scriptName={script.scriptName}
               onOpenInBrowserTab={onOpenUrlInBrowserTab}
+              openMode={link.openMode}
             />
           ))}
         </View>
@@ -421,7 +434,6 @@ export function WorkspaceScriptsButton({
   const { t } = useTranslation();
   const toast = useToast();
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  const activeConnection = useHostRuntimeSnapshot(serverId)?.activeConnection ?? null;
   const liveTerminalIdSet = useMemo(() => new Set(liveTerminalIds), [liveTerminalIds]);
 
   const startScriptMutation = useMutation({
@@ -513,7 +525,6 @@ export function WorkspaceScriptsButton({
                   <ScriptRow
                     script={script}
                     liveTerminalIdSet={liveTerminalIdSet}
-                    activeConnection={activeConnection}
                     isStartPending={startScriptMutation.isPending}
                     onStartScript={handleStartScript}
                     onViewTerminal={onViewTerminal}
