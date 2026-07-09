@@ -30,6 +30,7 @@ import { WaitForAgentTracker } from "../wait-for-agent-tracker.js";
 import { createAgentCommand, type CreateAgentFromMcpInput } from "../create-agent/create.js";
 import type { VoiceCallerContext, VoiceSpeakHandler } from "../../voice-types.js";
 import { expandUserPath, isSameOrDescendantPath, resolvePathFromBase } from "../../path-utils.js";
+import { readPaseoConfig, getScriptConfigs, isServiceScript } from "../../../utils/worktree.js";
 import type { TerminalManager } from "../../../terminal/terminal-manager.js";
 import type { CreatePaseoWorktreeWorkflowFn } from "../../worktree-session.js";
 import type { ScheduleService } from "../../schedule/service.js";
@@ -65,6 +66,8 @@ import {
 } from "../lifecycle-command.js";
 import type { GitHubService } from "../../../services/github-service.js";
 import type { WorkspaceGitService } from "../../workspace-git-service.js";
+import type { WorkspaceScriptRuntimeStore } from "../../workspace-script-runtime-store.js";
+import type { ServiceProxySubsystem } from "../../service-proxy.js";
 import { WorktreeRequestError } from "../../worktree-errors.js";
 import {
   archiveCommand,
@@ -117,6 +120,10 @@ export interface PaseoToolHostDependencies {
   resolveCallerContext?: (callerAgentId: string) => VoiceCallerContext | null;
   enableVoiceTools?: boolean;
   voiceOnly?: boolean;
+  scriptRuntimeStore?: WorkspaceScriptRuntimeStore | null;
+  serviceProxy?: ServiceProxySubsystem | null;
+  getDaemonListenHost?: () => string | null;
+  serviceProxyPublicBaseUrl?: string | null;
   logger: Logger;
 }
 
@@ -999,6 +1006,167 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
   }
 
   if (options.voiceOnly) {
+    registerTool(
+      "list_workspace_scripts",
+      {
+        title: "List workspace scripts",
+        description:
+          "List workspace scripts configured in paseo.json and their runtime status (running/stopped, terminal IDs).",
+        inputSchema: {
+          cwd: z
+            .string()
+            .optional()
+            .describe("Optional working directory. Defaults to the caller agent's cwd."),
+          workspaceId: z
+            .string()
+            .optional()
+            .describe("Workspace ID. Defaults to cwd-derived workspace."),
+        },
+        outputSchema: {
+          scripts: z.array(
+            z.object({
+              scriptName: z.string(),
+              type: z.enum(["script", "service"]),
+              command: z.string(),
+              lifecycle: z.enum(["running", "stopped"]),
+              terminalId: z.string().nullable(),
+              exitCode: z.number().nullable(),
+            }),
+          ),
+        },
+      },
+      async ({ cwd, workspaceId }) => {
+        const resolvedCwd = resolveScopedCwd(cwd, { required: true });
+        const wsId =
+          workspaceId ??
+          (options.findWorkspaceIdForCwd
+            ? ((await options.findWorkspaceIdForCwd(resolvedCwd)) ?? resolvedCwd)
+            : resolvedCwd);
+
+        const repoRoot = options.workspaceGitService?.resolveRepoRoot
+          ? await options.workspaceGitService.resolveRepoRoot(resolvedCwd)
+          : resolvedCwd;
+
+        const scripts: Array<{
+          scriptName: string;
+          type: "script" | "service";
+          command: string;
+          lifecycle: "running" | "stopped";
+          terminalId: string | null;
+          exitCode: number | null;
+        }> = [];
+
+        try {
+          const configResult = readPaseoConfig(repoRoot);
+          if (configResult.ok) {
+            const scriptConfigs = getScriptConfigs(configResult.config);
+            for (const [name, config] of scriptConfigs) {
+              const runtime = options.scriptRuntimeStore?.get({
+                workspaceId: wsId,
+                scriptName: name,
+              });
+              scripts.push({
+                scriptName: name,
+                type: isServiceScript(config) ? "service" : "script",
+                command: config.command,
+                lifecycle: runtime?.lifecycle ?? "stopped",
+                terminalId: runtime?.terminalId ?? null,
+                exitCode: runtime?.exitCode ?? null,
+              });
+            }
+          }
+        } catch {
+          childLogger.warn({ repoRoot }, "Could not read paseo.json for script listing");
+        }
+
+        return {
+          content: [],
+          structuredContent: ensureValidJson({ scripts }),
+        };
+      },
+    );
+
+    registerTool(
+      "start_workspace_script",
+      {
+        title: "Start workspace script",
+        description:
+          "Start a workspace script configured in paseo.json. For service scripts, allocates a port and sets up a proxy route.",
+        inputSchema: {
+          scriptName: z.string().describe("Name of the script to start, as defined in paseo.json"),
+          cwd: z
+            .string()
+            .optional()
+            .describe("Optional working directory. Defaults to the caller agent's cwd."),
+          workspaceId: z
+            .string()
+            .optional()
+            .describe("Workspace ID. Defaults to the agent's workspace."),
+        },
+        outputSchema: {
+          scriptName: z.string(),
+          terminalId: z.string(),
+          type: z.enum(["script", "service"]),
+        },
+      },
+      async ({ scriptName, cwd, workspaceId }) => {
+        if (!options.terminalManager) {
+          throw new Error("Terminal manager is not configured");
+        }
+        if (!options.scriptRuntimeStore) {
+          throw new Error("Script runtime store is not available");
+        }
+        if (!options.serviceProxy) {
+          throw new Error("Service proxy is not available");
+        }
+
+        const resolvedCwd = resolveScopedCwd(cwd, { required: true });
+        const wsId =
+          workspaceId ??
+          (options.findWorkspaceIdForCwd
+            ? ((await options.findWorkspaceIdForCwd(resolvedCwd)) ?? resolvedCwd)
+            : resolvedCwd);
+
+        const snapshot = options.workspaceGitService?.getSnapshot
+          ? await options.workspaceGitService.getSnapshot(resolvedCwd)
+          : null;
+        const repoRoot = snapshot?.git.repoRoot ?? resolvedCwd;
+        const branchName = snapshot?.git.currentBranch ?? null;
+
+        if (options.scriptRuntimeStore.isRunning({ workspaceId: wsId, scriptName })) {
+          throw new Error(`Script '${scriptName}' is already running`);
+        }
+
+        const { spawnWorkspaceScript } = await import("../../worktree-bootstrap.js");
+
+        const result = await spawnWorkspaceScript({
+          repoRoot,
+          workspaceId: wsId,
+          projectSlug: wsId,
+          branchName,
+          scriptName,
+          daemonPort: options.getDaemonTcpPort?.() ?? undefined,
+          daemonListenHost: options.getDaemonListenHost?.() ?? undefined,
+          serviceProxyPublicBaseUrl: options.serviceProxyPublicBaseUrl ?? undefined,
+          serviceProxy: options.serviceProxy,
+          runtimeStore: options.scriptRuntimeStore,
+          terminalManager: options.terminalManager,
+          logger: childLogger,
+        });
+
+        const runtime = options.scriptRuntimeStore.get({ workspaceId: wsId, scriptName });
+
+        return {
+          content: [],
+          structuredContent: ensureValidJson({
+            scriptName,
+            terminalId: result.terminalId,
+            type: runtime?.type ?? "script",
+          }),
+        };
+      },
+    );
+
     return toCatalog();
   }
 
