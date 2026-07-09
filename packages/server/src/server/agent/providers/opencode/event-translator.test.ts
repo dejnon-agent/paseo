@@ -634,7 +634,52 @@ describe("translateOpenCodeEvent", () => {
     ]);
   });
 
-  it("suppresses live todowrite tool parts because OpenCode emits todo.updated separately", () => {
+  it("converts live todowrite tool parts to todo timeline items from part state", () => {
+    const state = createState();
+
+    const events = translateOpenCodeEvent(
+      {
+        type: "message.part.updated",
+        properties: {
+          part: {
+            id: "part-todowrite",
+            sessionID: "session-1",
+            messageID: "message-1",
+            type: "tool",
+            tool: "todowrite",
+            callID: "call-todowrite",
+            state: {
+              status: "completed",
+              input: {
+                todos: [
+                  { content: "Outline", status: "pending" },
+                  { content: "Ship", status: "completed" },
+                  { content: "   ", status: "completed" },
+                ],
+              },
+            },
+          },
+        },
+      },
+      state,
+    );
+
+    expect(events).toEqual([
+      {
+        type: "timeline",
+        provider: "opencode",
+        item: {
+          type: "todo",
+          items: [
+            { text: "Outline", completed: false },
+            { text: "Ship", completed: true },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("suppresses live todowrite tool parts with no todos", () => {
     const state = createState();
 
     const events = translateOpenCodeEvent(
