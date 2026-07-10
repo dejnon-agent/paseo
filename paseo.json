@@ -10,6 +10,9 @@
     ]
   },
   "scripts": {
+    "tail-daemon-log": {
+      "command": "tail -n 22 -f /home/coder/.paseo/daemon.log"
+    },
     "daemon": {
       "type": "service",
       "command": "cross-env PASEO_DEV_MANAGED_HOME=1 PASEO_DEV_ROOT=\"$PWD\" PASEO_HOME=\"$PWD/.dev/paseo-home\" PASEO_SKIP_DEV_SERVER_BUILD=1 PASEO_LISTEN=0.0.0.0:$PASEO_PORT ./scripts/dev-daemon.sh"
