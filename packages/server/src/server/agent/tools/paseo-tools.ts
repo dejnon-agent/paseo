@@ -2696,15 +2696,6 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
         exitCode: number | null;
       }> = [];
 
-      // Auto-clean stale stopped entries from runtime store
-      if (options.scriptRuntimeStore) {
-        for (const entry of options.scriptRuntimeStore.listForWorkspace(wsId)) {
-          if (entry.lifecycle === "stopped" && entry.exitCode !== null) {
-            options.scriptRuntimeStore.remove({ workspaceId: wsId, scriptName: entry.scriptName });
-          }
-        }
-      }
-
       try {
         const configResult = readPaseoConfig(repoRoot);
         if (configResult.ok) {
