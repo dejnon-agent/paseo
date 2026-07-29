@@ -12,12 +12,12 @@ import { seedSavedSettingsHosts } from "./helpers/settings";
 import { getServerId } from "./helpers/server-id";
 import { waitForSidebarHydration } from "./helpers/workspace-ui";
 
-// Model B entry points into the New Workspace screen. The per-project
-// "+ New workspace" sidebar row is gone; the surviving entries are the global
-// button (universal) and each git project's own new-worktree icon (preselects
-// that project). These specs prove the global entry opens the screen, the
-// project icon preselects the right project across the reused 'new' screen, and
-// non-git projects never offer the worktree Isolation control.
+// Model B entry points into the New Workspace screen. The global button
+// (universal) and each project's new-workspace icon (preselects that project
+// regardless of git/non-git). These specs prove the global entry opens the
+// screen, the project icon preselects the right project across the reused
+// 'new' screen, and non-git projects never offer the worktree Isolation control
+// even though they now have a per-row icon.
 
 function projectRow(page: import("@playwright/test").Page, projectKey: string) {
   return page.getByTestId(`sidebar-project-row-${projectKey}`);
@@ -165,24 +165,27 @@ test.describe("New workspace entry points", () => {
       await expect(projectRow(page, gitProject.projectId)).toBeVisible({ timeout: 30_000 });
       await expect(projectRow(page, nonGitProject.projectId)).toBeVisible({ timeout: 30_000 });
 
-      // Open New Workspace for the non-git project via the global button, then
-      // select it in the picker (its row has no new-worktree icon).
-      await openGlobalNewWorkspaceComposer(page);
-      const trigger = page.getByTestId("new-workspace-project-picker-trigger");
-      await expect(trigger).toBeVisible({ timeout: 30_000 });
-      await trigger.click();
-      const nonGitOption = page.getByTestId(
-        `new-workspace-project-picker-option-${nonGitProject.projectId}`,
+      // Open New Workspace for the non-git project via its per-row icon.
+      // The non-git project also has a per-row icon now.
+      await projectRow(page, nonGitProject.projectId).hover();
+      const nonGitButton = page.getByTestId(
+        `sidebar-project-new-worktree-${nonGitProject.projectId}`,
       );
-      await expect(nonGitOption).toBeVisible({ timeout: 30_000 });
-      await nonGitOption.click();
+      await expect(nonGitButton).toBeVisible({ timeout: 30_000 });
+      await nonGitButton.click();
+      await expect(page).toHaveURL(/\/new(?:\?.*)?$/, {
+        timeout: 30_000,
+      });
       await expectNewWorkspaceProjectSelected(page, nonGitProject.projectDisplayName);
 
       // No git checkout means no worktree isolation choice: the Isolation row is
       // absent entirely.
       await expect(page.getByTestId("workspace-create-isolation-trigger")).toHaveCount(0);
 
-      // Switching to the git project on the same screen reveals the Isolation row.
+      // Switch to the git project via the project picker on the same screen to
+      // verify the Isolation row appears.
+      const trigger = page.getByTestId("new-workspace-project-picker-trigger");
+      await expect(trigger).toBeVisible({ timeout: 30_000 });
       await trigger.click();
       const gitOption = page.getByTestId(
         `new-workspace-project-picker-option-${gitProject.projectId}`,

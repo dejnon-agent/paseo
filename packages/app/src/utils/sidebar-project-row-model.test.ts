@@ -42,7 +42,7 @@ function project(overrides: Partial<SidebarProjectEntry> = {}): SidebarProjectEn
     projectKind,
     iconWorkingDir: "/repo",
     hosts: overrides.hosts ?? [
-      { serverId: "srv", iconWorkingDir: "/repo", canCreateWorktree: projectKind === "git" },
+      { serverId: "srv", iconWorkingDir: "/repo", canCreateWorktree: true },
     ],
     workspaces: [workspace()],
     ...overrides,
@@ -50,7 +50,7 @@ function project(overrides: Partial<SidebarProjectEntry> = {}): SidebarProjectEn
 }
 
 describe("buildSidebarProjectRowModel", () => {
-  it("renders a non-git single-workspace project as an expandable section", () => {
+  it("renders a non-git single-workspace project as an expandable section with new workspace action", () => {
     const result = buildSidebarProjectRowModel({
       project: project({
         projectKind: "directory",
@@ -62,7 +62,10 @@ describe("buildSidebarProjectRowModel", () => {
     expect(result).toEqual({
       kind: "project_section",
       chevron: "collapse",
-      trailingAction: { kind: "none" },
+      trailingAction: {
+        kind: "new_worktree",
+        target: { serverId: "srv", iconWorkingDir: "/repo" },
+      },
     });
   });
 
@@ -139,9 +142,25 @@ describe("buildSidebarProjectRowModel", () => {
     expect(iconTarget).toEqual({ serverId: "host-b", iconWorkingDir: "/repo/b" });
   });
 
-  it("renders an empty project as an expandable section", () => {
+  it("renders an empty project as an expandable section with new workspace action", () => {
     const result = buildSidebarProjectRowModel({
       project: project({ projectKind: "git", workspaces: [] }),
+      collapsed: false,
+    });
+
+    expect(result).toEqual({
+      kind: "project_section",
+      chevron: "collapse",
+      trailingAction: {
+        kind: "new_worktree",
+        target: { serverId: "srv", iconWorkingDir: "/repo" },
+      },
+    });
+  });
+
+  it("renders an empty non-git project as an expandable section with new workspace action", () => {
+    const result = buildSidebarProjectRowModel({
+      project: project({ projectKind: "directory", workspaces: [] }),
       collapsed: false,
     });
 

@@ -126,9 +126,9 @@ describe("host project list", () => {
     ]);
   });
 
-  it("keeps worktree capability separate from project listability", () => {
+  it("allows workspace creation for all project kinds", () => {
     expect(canCreateWorktreeForProjectKind("git")).toBe(true);
-    expect(canCreateWorktreeForProjectKind("directory")).toBe(false);
+    expect(canCreateWorktreeForProjectKind("directory")).toBe(true);
   });
 
   it("uses route project before last active project when it can create worktrees", () => {
@@ -289,7 +289,7 @@ describe("host project list", () => {
     expect(hostProjectFromRoute({ serverId: "host-a", projectId: "project-a" })).toBeNull();
   });
 
-  it("converts last active workspaces with matching worktree capability", () => {
+  it("converts last active workspaces allowing workspace creation for all project kinds", () => {
     expect(hostProjectFromWorkspace({ serverId: "host-a", workspace: workspace({}) })).toEqual({
       projectKey: "project-a",
       projectName: "Project A",
@@ -306,7 +306,7 @@ describe("host project list", () => {
       }),
     ).toMatchObject({
       projectKind: "directory",
-      hosts: [{ serverId: "host-a", iconWorkingDir: "/repo/a", canCreateWorktree: false }],
+      hosts: [{ serverId: "host-a", iconWorkingDir: "/repo/a", canCreateWorktree: true }],
     });
   });
 });

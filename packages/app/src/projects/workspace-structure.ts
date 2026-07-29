@@ -47,8 +47,10 @@ function compareWorkspaceStructureProjects(
   });
 }
 
-function canCreateWorktreeForProjectKind(projectKind: WorkspaceDescriptor["projectKind"]): boolean {
-  return projectKind === "git";
+function canCreateWorktreeForProjectKind(
+  _projectKind: WorkspaceDescriptor["projectKind"],
+): boolean {
+  return true;
 }
 
 interface WorkspaceStructureSession {

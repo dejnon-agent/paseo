@@ -13,26 +13,24 @@ export function useActiveWorktreeNewAction() {
   const serverId = selection?.serverId ?? null;
   const workspaceId = selection?.workspaceId ?? null;
   const activeWorkspace = useWorkspace(serverId, workspaceId);
-  const activeGitWorkspace = activeWorkspace?.projectKind === "git" ? activeWorkspace : null;
-
   const handle = useCallback(() => {
-    if (!serverId || !activeGitWorkspace) {
+    if (!serverId || !activeWorkspace) {
       return false;
     }
     router.navigate(
       buildNewWorkspaceRoute({
         serverId,
-        sourceDirectory: activeGitWorkspace.projectRootPath,
-        projectId: activeGitWorkspace.projectId,
+        sourceDirectory: activeWorkspace.projectRootPath,
+        projectId: activeWorkspace.projectId,
       }) as never,
     );
     return true;
-  }, [activeGitWorkspace, serverId]);
+  }, [activeWorkspace, serverId]);
 
   useKeyboardActionHandler({
     handlerId: "worktree-new-active",
     actions: WORKTREE_NEW_ACTIONS,
-    enabled: serverId !== null && activeGitWorkspace !== null,
+    enabled: serverId !== null && activeWorkspace !== null,
     priority: 0,
     handle,
   });

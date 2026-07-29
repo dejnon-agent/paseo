@@ -26,9 +26,9 @@ function trimOptional(value: string | undefined): string | undefined {
 }
 
 export function canCreateWorktreeForProjectKind(
-  projectKind: WorkspaceDescriptor["projectKind"],
+  _projectKind: WorkspaceDescriptor["projectKind"],
 ): boolean {
-  return projectKind === "git";
+  return true;
 }
 
 export function buildHostProjectList(input: {
