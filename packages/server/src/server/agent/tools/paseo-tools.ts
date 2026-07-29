@@ -1044,6 +1044,15 @@ export function createPaseoToolCatalog(options: PaseoToolHostDependencies): Pase
         notifyOnFinish = resolvedArgs.parsedArgs.notifyOnFinish ?? false;
         detached = resolvedArgs.parsedArgs.relationship.kind === "detached";
       }
+      // Safety net: subagents must always share the parent's workspace.
+      // Force the caller agent's workspaceId to prevent LLMs from inadvertently
+      // creating a new workspace for subagents via workspace.kind === "create".
+      if (resolvedArgs.kind === "agent-scoped" && !detached) {
+        const callerAgent = resolveCallerAgent();
+        if (callerAgent?.workspaceId) {
+          resolvedArgs.workspaceId = callerAgent.workspaceId;
+        }
+      }
       const {
         snapshot,
         background: createdInBackground,
